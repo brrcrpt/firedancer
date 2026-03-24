@@ -11,12 +11,7 @@
 
 #include "../context/fd_exec_instr_ctx.h"
 #include "../fd_bank.h"
-
-// https://github.com/anza-xyz/agave/blob/v2.0.1/sdk/program/src/vote/state/mod.rs#L35
-#define MAX_LOCKOUT_HISTORY 31UL
-
-// https://github.com/anza-xyz/agave/blob/v2.0.1/sdk/program/src/vote/state/mod.rs#L36
-#define MAX_EPOCH_CREDITS_HISTORY 64UL
+#include "vote/fd_vote_codec.h"
 
 // https://github.com/anza-xyz/agave/blob/v2.0.1/sdk/program/src/vote/state/mod.rs#L48
 #define VOTE_CREDITS_MAXIMUM_PER_SLOT 16

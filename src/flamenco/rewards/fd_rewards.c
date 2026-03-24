@@ -5,6 +5,7 @@
 #include "../runtime/sysvar/fd_sysvar_epoch_rewards.h"
 #include "../runtime/sysvar/fd_sysvar_epoch_schedule.h"
 #include "../stakes/fd_stakes.h"
+#include "../runtime/program/vote/fd_vote_codec.h"
 #include "../runtime/sysvar/fd_sysvar_stake_history.h"
 #include "../runtime/sysvar/fd_sysvar_cache.h"
 #include "../capture/fd_capture_ctx.h"
@@ -87,46 +88,17 @@ slot_in_year_for_inflation( fd_bank_t const * bank ) {
 
 
 static void
-get_credits( uchar const *       account_data,
-             ulong               account_data_len,
-             uchar *             buf,
+get_credits( uchar const *        account_data,
+             ulong                account_data_len,
              fd_epoch_credits_t * epoch_credits ) {
+  fd_vote_epoch_credits_t const * vote_credits = fd_vote_account_epoch_credits( account_data, account_data_len, &epoch_credits->cnt );
+  FD_TEST( vote_credits );
 
-  fd_bincode_decode_ctx_t ctx = {
-    .data    = account_data,
-    .dataend = account_data + account_data_len,
-  };
-
-  fd_vote_state_versioned_t * vsv = fd_vote_state_versioned_decode( buf, &ctx );
-  if( FD_UNLIKELY( vsv==NULL ) ) {
-    FD_LOG_CRIT(( "unable to decode vote state versioned" ));
-  }
-
-  fd_vote_epoch_credits_t * vote_credits = NULL;
-
-  switch( vsv->discriminant ) {
-  case fd_vote_state_versioned_enum_v1_14_11:
-    vote_credits = vsv->inner.v1_14_11.epoch_credits;
-    break;
-  case fd_vote_state_versioned_enum_v3:
-    vote_credits = vsv->inner.v3.epoch_credits;
-    break;
-  case fd_vote_state_versioned_enum_v4:
-    vote_credits = vsv->inner.v4.epoch_credits;
-    break;
-  default:
-    FD_LOG_CRIT(( "invalid vote state version %u", vsv->discriminant ));
-  }
-
-  epoch_credits->cnt = 0UL;
-  for( deq_fd_vote_epoch_credits_t_iter_t iter = deq_fd_vote_epoch_credits_t_iter_init( vote_credits );
-       !deq_fd_vote_epoch_credits_t_iter_done( vote_credits, iter );
-       iter = deq_fd_vote_epoch_credits_t_iter_next( vote_credits, iter ) ) {
-    fd_vote_epoch_credits_t * ele = deq_fd_vote_epoch_credits_t_iter_ele( vote_credits, iter );
-    epoch_credits->epoch[ epoch_credits->cnt ]        = (ushort)ele->epoch;
-    epoch_credits->credits[ epoch_credits->cnt ]      = ele->credits;
-    epoch_credits->prev_credits[ epoch_credits->cnt ] = ele->prev_credits;
-    epoch_credits->cnt++;
+  for( ulong i=0UL; i<epoch_credits->cnt; i++ ) {
+    fd_vote_epoch_credits_t const * ele = &vote_credits[ i ];
+    epoch_credits->epoch[ i ]        = (ushort)ele->epoch;
+    epoch_credits->credits[ i ]      = ele->credits;
+    epoch_credits->prev_credits[ i ] = ele->prev_credits;
   }
 }
 
@@ -441,8 +413,7 @@ calculate_reward_points_partitioned( fd_accdb_user_t *              accdb,
       fd_accdb_ro_t vote_ro[1];
       FD_TEST( fd_accdb_open_ro( accdb, vote_ro, xid, &vote_ele->pubkey ) );
 
-      uchar __attribute__((aligned(128))) vsv_buf[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ];
-      get_credits( fd_accdb_ref_data_const( vote_ro ), fd_accdb_ref_data_sz( vote_ro ), vsv_buf, &epoch_credits_ );
+      get_credits( fd_accdb_ref_data_const( vote_ro ), fd_accdb_ref_data_sz( vote_ro ), &epoch_credits_ );
       fd_accdb_close_ro( accdb, vote_ro );
       epoch_credits = &epoch_credits_;
     } else {
@@ -498,8 +469,6 @@ calculate_stake_vote_rewards( fd_accdb_user_t *              accdb,
 
   fd_calculated_stake_rewards_t calculated_stake_rewards_[1];
 
-  uchar __attribute__((aligned(128))) vsv_buf[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ];
-
   fd_stake_delegations_iter_t iter_[1];
   for( fd_stake_delegations_iter_t * iter = fd_stake_delegations_iter_init( iter_, stake_delegations );
        !fd_stake_delegations_iter_done( iter );
@@ -538,7 +507,7 @@ calculate_stake_vote_rewards( fd_accdb_user_t *              accdb,
       } else {
         fd_accdb_ro_t vote_ro[1];
         FD_TEST( fd_accdb_open_ro( accdb, vote_ro, xid, &vote_ele->pubkey ) );
-        get_credits( fd_accdb_ref_data_const( vote_ro ), fd_accdb_ref_data_sz( vote_ro ), vsv_buf, &epoch_credits_ );
+        get_credits( fd_accdb_ref_data_const( vote_ro ), fd_accdb_ref_data_sz( vote_ro ), &epoch_credits_ );
         fd_accdb_close_ro( accdb, vote_ro );
         epoch_credits = &epoch_credits_;
       }
@@ -611,8 +580,6 @@ setup_stake_partitions( fd_accdb_user_t *              accdb,
   uchar fork_idx = fd_stake_rewards_init( stake_rewards, bank->f.epoch, parent_blockhash, starting_block_height, (uint)num_partitions );
   bank->stake_rewards_fork_id = fork_idx;
 
-  uchar __attribute__((aligned(128))) vsv_buf[ FD_VOTE_STATE_VERSIONED_FOOTPRINT ];
-
   int delay_commission_updates = FD_FEATURE_ACTIVE_BANK( bank, delay_commission_updates );
 
   fd_stake_delegations_iter_t iter_[1];
@@ -640,7 +607,7 @@ setup_stake_partitions( fd_accdb_user_t *              accdb,
         fd_vote_rewards_t * vote_ele = &runtime_stack->stakes.vote_ele[ idx ];
         fd_accdb_ro_t vote_ro[1];
         FD_TEST( fd_accdb_open_ro( accdb, vote_ro, xid, &vote_ele->pubkey ) );
-        get_credits( fd_accdb_ref_data_const( vote_ro ), fd_accdb_ref_data_sz( vote_ro ), vsv_buf, &epoch_credits_ );
+        get_credits( fd_accdb_ref_data_const( vote_ro ), fd_accdb_ref_data_sz( vote_ro ), &epoch_credits_ );
         fd_accdb_close_ro( accdb, vote_ro );
         epoch_credits = &epoch_credits_;
       } else {

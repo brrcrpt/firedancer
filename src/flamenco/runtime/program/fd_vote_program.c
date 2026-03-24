@@ -7,8 +7,8 @@
 #include "../sysvar/fd_sysvar.h"
 #include "../fd_system_ids.h"
 #include "vote/fd_authorized_voters.h"
-#include "vote/fd_vote_common.h"
-#include "vote/fd_vote_lockout.h"
+#include "vote/fd_vote_utils.h"
+#include "vote/fd_vote_codec.h"
 #include "vote/fd_vote_state_versioned.h"
 #include "vote/fd_vote_state_v3.h"
 #include "vote/fd_vote_state_v4.h"
@@ -49,13 +49,12 @@ static int
 get_vote_state_handler_checked( fd_borrowed_account_t const * vote_account,
                                 int                           target_version,
                                 uchar                         check_initialized,
-                                uchar *                       vote_state_mem,
-                                uchar *                       landed_votes_mem ) {
+                                uchar *                       vote_state_mem ) {
   int rc;
   switch( target_version ) {
     /* https://github.com/anza-xyz/agave/blob/v3.1.1/programs/vote/src/vote_state/mod.rs#L50-L62 */
     case VOTE_STATE_TARGET_VERSION_V3: {
-      rc = fd_vote_state_v3_deserialize( vote_account, vote_state_mem, landed_votes_mem );
+      rc = fd_vote_state_v3_deserialize( vote_account, vote_state_mem );
       if( FD_UNLIKELY( rc ) ) return rc;
 
       fd_vote_state_versioned_t * versioned = (fd_vote_state_versioned_t *)vote_state_mem;
@@ -75,7 +74,7 @@ get_vote_state_handler_checked( fd_borrowed_account_t const * vote_account,
         return FD_EXECUTOR_INSTR_ERR_UNINITIALIZED_ACCOUNT;
       }
 
-      rc = fd_vsv_try_convert_to_v4( versioned, vote_account->pubkey, landed_votes_mem );
+      rc = fd_vsv_try_convert_to_v4( versioned, vote_account->pubkey );
       if( FD_UNLIKELY( rc ) ) return rc;
 
       return FD_EXECUTOR_INSTR_SUCCESS;
@@ -123,24 +122,17 @@ init_vote_account_state( fd_exec_instr_ctx_t *         ctx,
 
   switch( target_version ) {
     case VOTE_STATE_TARGET_VERSION_V3:
-      fd_vote_program_v3_create_new(
-          vote_init,
-          clock,
-          ctx->runtime->vote_program.init_account.authorized_voters_mem,
-          versioned
-      );
+      fd_vote_program_v3_create_new( vote_init, clock, versioned );
       return fd_vote_state_v3_set_vote_account_state(
           ctx,
           vote_account,
-          versioned,
-          ctx->runtime->vote_program.init_account.vote_lockout_mem
+          versioned
       );
     case VOTE_STATE_TARGET_VERSION_V4:
       fd_vote_state_v4_create_new_with_defaults(
           vote_account->pubkey,
           vote_init,
           clock,
-          ctx->runtime->vote_program.init_account.authorized_voters_mem,
           versioned
       );
       return fd_vote_state_v4_set_vote_account_state( ctx, vote_account, versioned );
@@ -166,12 +158,7 @@ init_vote_account_state_v2( fd_exec_instr_ctx_t *         ctx,
       return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
 
     case VOTE_STATE_TARGET_VERSION_V4:
-      fd_vote_state_v4_create_new(
-          vote_init_v2,
-          clock,
-          ctx->runtime->vote_program.init_account.authorized_voters_mem,
-          versioned
-      );
+      fd_vote_state_v4_create_new( vote_init_v2, clock, versioned );
       return fd_vote_state_v4_set_vote_account_state( ctx, vote_account, versioned );
     default:
       FD_LOG_CRIT(( "unsupported version: %d", target_version ));
@@ -759,8 +746,8 @@ process_new_vote_state( fd_exec_instr_ctx_t *       ctx,
 __attribute__((weak)) int
 fd_bls12_381_proof_of_possession_verify( uchar const msg[],
                                          ulong       msg_sz,
-                                         uchar const proof[ 96 ],
-                                         uchar const public_key[ 48 ] ) {
+                                         uchar const proof[ static FD_BLS_PROOF_OF_POSSESSION_COMPRESSED_SZ ],
+                                         uchar const public_key[ static FD_BLS_PUBKEY_COMPRESSED_SZ ] ) {
   (void)msg; (void)msg_sz; (void)proof; (void)public_key;
   FD_LOG_ERR(( "This build does not include BLST, which is required to run a validator.\n"
                "To install BLST, re-run ./deps.sh, make distclean, and make -j" ));
@@ -770,9 +757,9 @@ fd_bls12_381_proof_of_possession_verify( uchar const msg[],
 #define FD_VOTE_BLS_MSG_SZ ( 9 + 32 + 48 )
 static int
 fd_vote_verify_bls_proof_of_possession( fd_exec_instr_ctx_t * ctx,
-                                        uchar const           vote_account_pubkey[ 32 ],
-                                        uchar const           bls_pubkey[ 48 ],
-                                        uchar const           bls_proof[ 96 ] ) {
+                                        uchar const           vote_account_pubkey[ static 32 ],
+                                        uchar const           bls_pubkey[ static FD_BLS_PUBKEY_COMPRESSED_SZ ],
+                                        uchar const           bls_proof[ static FD_BLS_PROOF_OF_POSSESSION_COMPRESSED_SZ ] ) {
   /* Consume CUs for proof of possession */
   FD_EXEC_CU_UPDATE( ctx, COMPUTE_UNITS_POP );
 
@@ -811,8 +798,7 @@ authorize( fd_exec_instr_ctx_t *         ctx,
       vote_account,
       target_version,
       0,
-      ctx->runtime->vote_program.authorize.vote_state_mem,
-      ctx->runtime->vote_program.authorize.landed_votes_mem
+      ctx->runtime->vote_program.authorize.vote_state_mem
   );
   if( FD_UNLIKELY( rc ) ) return rc;
 
@@ -888,8 +874,8 @@ authorize( fd_exec_instr_ctx_t *         ctx,
       rc = fd_vote_verify_bls_proof_of_possession(
         ctx,
         vote_account->pubkey->uc,
-        vote_authorize.inner.voter_with_bls.bls_pubkey.buf,
-        vote_authorize.inner.voter_with_bls.bls_proof_of_possession.buf
+        vote_authorize.voter_with_bls.bls_pubkey,
+        vote_authorize.voter_with_bls.bls_proof_of_possession
       );
       if( FD_UNLIKELY( rc ) ) {
         return rc;
@@ -909,7 +895,7 @@ authorize( fd_exec_instr_ctx_t *         ctx,
           authorized,
           clock->epoch,
           target_epoch,
-          &vote_authorize.inner.voter_with_bls.bls_pubkey,
+          vote_authorize.voter_with_bls.bls_pubkey,
           authorized_withdrawer_signer,
           signers,
           signers_cnt
@@ -927,8 +913,7 @@ authorize( fd_exec_instr_ctx_t *         ctx,
   return fd_vsv_set_vote_account_state(
       ctx,
       vote_account,
-      vote_state_versioned,
-      ctx->runtime->vote_program.authorize.vote_lockout_mem
+      vote_state_versioned
   );
 }
 
@@ -946,8 +931,7 @@ update_validator_identity( fd_exec_instr_ctx_t *   ctx,
       vote_account,
       target_version,
       0,
-      ctx->runtime->vote_program.update_validator_identity.vote_state_mem,
-      ctx->runtime->vote_program.update_validator_identity.landed_votes_mem
+      ctx->runtime->vote_program.update_validator_identity.vote_state_mem
   );
   if( FD_UNLIKELY( rc ) ) return rc;
 
@@ -979,8 +963,7 @@ update_validator_identity( fd_exec_instr_ctx_t *   ctx,
   return fd_vsv_set_vote_account_state(
       ctx,
       vote_account,
-      vote_state_versioned,
-      ctx->runtime->vote_program.update_validator_identity.vote_lockout_mem
+      vote_state_versioned
   );
 }
 
@@ -1014,8 +997,7 @@ update_commission( fd_exec_instr_ctx_t *         ctx,
       vote_account,
       target_version,
       false,
-      ctx->runtime->vote_program.update_commission.vote_state_mem,
-      ctx->runtime->vote_program.update_commission.landed_votes_mem
+      ctx->runtime->vote_program.update_commission.vote_state_mem
   );
 
   /* https://github.com/anza-xyz/agave/blob/v4.0.0-alpha.0/programs/vote/src/vote_state/mod.rs#L851-L855 */
@@ -1050,8 +1032,7 @@ update_commission( fd_exec_instr_ctx_t *         ctx,
   return fd_vsv_set_vote_account_state(
       ctx,
       vote_account,
-      vote_state_versioned,
-      ctx->runtime->vote_program.update_commission.vote_lockout_mem
+      vote_state_versioned
   );
 }
 
@@ -1071,8 +1052,7 @@ withdraw( fd_exec_instr_ctx_t *         ctx,
       vote_account,
       target_version,
       0,
-      ctx->runtime->vote_program.withdraw.vote_state_mem,
-      ctx->runtime->vote_program.withdraw.landed_votes_mem
+      ctx->runtime->vote_program.withdraw.vote_state_mem
   );
   if( FD_UNLIKELY( rc ) ) return rc;
 
@@ -1123,8 +1103,7 @@ withdraw( fd_exec_instr_ctx_t *         ctx,
       rc = fd_vsv_deinitialize_vote_account_state(
           ctx,
           vote_account,
-          target_version,
-          ctx->runtime->vote_program.withdraw.vote_lockout_mem
+          target_version
       );
       if( FD_UNLIKELY( rc ) ) return rc;
     }
@@ -1321,8 +1300,8 @@ initialize_account_v2( fd_exec_instr_ctx_t *         ctx,
   rc = fd_vote_verify_bls_proof_of_possession(
     ctx,
     vote_account->pubkey->uc,
-    vote_init_v2->authorized_voter_bls_pubkey.buf,
-    vote_init_v2->authorized_voter_bls_proof_of_possession.buf
+    vote_init_v2->authorized_voter_bls_pubkey,
+    vote_init_v2->authorized_voter_bls_proof_of_possession
   );
   if( FD_UNLIKELY( rc ) ) {
     return rc;
@@ -1347,8 +1326,7 @@ process_vote_with_account( fd_exec_instr_ctx_t *         ctx,
       vote_account,
       target_version,
       1,
-      ctx->runtime->vote_program.process_vote.vote_state_mem,
-      ctx->runtime->vote_program.process_vote.landed_votes_mem
+      ctx->runtime->vote_program.process_vote.vote_state_mem
   );
   if( FD_UNLIKELY( rc ) ) return rc;
 
@@ -1393,8 +1371,7 @@ process_vote_with_account( fd_exec_instr_ctx_t *         ctx,
   return fd_vsv_set_vote_account_state(
       ctx,
       vote_account,
-      versioned,
-      ctx->runtime->vote_program.process_vote.vote_lockout_mem
+      versioned
   );
 }
 
@@ -1462,8 +1439,7 @@ process_vote_state_update( fd_exec_instr_ctx_t *         ctx,
       vote_account,
       target_version,
       1,
-      ctx->runtime->vote_program.process_vote.vote_state_mem,
-      ctx->runtime->vote_program.process_vote.landed_votes_mem
+      ctx->runtime->vote_program.process_vote.vote_state_mem
   );
   if( FD_UNLIKELY( rc ) ) return rc;
 
@@ -1495,8 +1471,7 @@ process_vote_state_update( fd_exec_instr_ctx_t *         ctx,
   return fd_vsv_set_vote_account_state(
       ctx,
       vote_account,
-      versioned,
-      ctx->runtime->vote_program.process_vote.vote_lockout_mem
+      versioned
   );
 }
 
@@ -1550,8 +1525,7 @@ process_tower_sync( fd_exec_instr_ctx_t *         ctx,
      vote_account,
      target_version,
      1,
-     ctx->runtime->vote_program.tower_sync.vote_state_mem,
-     ctx->runtime->vote_program.tower_sync.vote_state_landed_votes_mem
+     ctx->runtime->vote_program.tower_sync.vote_state_mem
   );
   if( FD_UNLIKELY( rc ) ) return rc;
 
@@ -1581,8 +1555,7 @@ process_tower_sync( fd_exec_instr_ctx_t *         ctx,
   return fd_vsv_set_vote_account_state(
       ctx,
       vote_account,
-      versioned,
-      ctx->runtime->vote_program.tower_sync.vote_lockout_mem
+      versioned
   );
 }
 
@@ -1611,14 +1584,13 @@ fd_vote_decode_compact_update( fd_compact_vote_state_update_t * compact_update,
   ulong slot            = fd_ulong_if( vote_update->has_root, vote_update->root, 0 );
 
   for( ulong i=0; i < lockouts_len; ++i ) {
-    fd_vote_lockout_t * elem = deq_fd_vote_lockout_t_push_tail_nocopy( vote_update->lockouts );
-    fd_vote_lockout_new( elem );
-
+    fd_vote_lockout_t *   elem        = deq_fd_vote_lockout_t_push_tail_nocopy( vote_update->lockouts );
     fd_lockout_offset_t * lock_offset = &compact_update->lockouts[i];
 
     ulong next_slot;
-    if( FD_UNLIKELY( __builtin_uaddl_overflow( slot, lock_offset->offset, &next_slot ) ) )
+    if( FD_UNLIKELY( __builtin_uaddl_overflow( slot, lock_offset->offset, &next_slot ) ) ) {
       return 0;
+    }
 
     elem->slot = slot        = next_slot;
     elem->confirmation_count = (uint)lock_offset->confirmation_count;
@@ -1750,13 +1722,13 @@ fd_vote_program_execute( fd_exec_instr_ctx_t * ctx ) {
       vote_account_initialize_v2;
 
   uchar __attribute__((aligned(alignof(fd_vote_instruction_t)))) vote_instruction_mem[ FD_VOTE_INSTRUCTION_FOOTPRINT ];
-  fd_vote_instruction_t * instruction = fd_bincode_decode_static_limited_deserialize(
-      vote_instruction,
-      vote_instruction_mem,
-      ctx->instr->data,
-      ctx->instr->data_sz,
-      FD_TXN_MTU );
-  if( FD_UNLIKELY( !instruction ) ) {
+  fd_vote_instruction_t * instruction = (fd_vote_instruction_t *)vote_instruction_mem;
+  rc = fd_vote_instruction_deserialize(
+    instruction,
+    ctx->instr->data,
+    fd_ulong_min( ctx->instr->data_sz, FD_TXN_MTU )
+  );
+  if( FD_UNLIKELY( rc ) ) {
     return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
   }
 
@@ -2127,8 +2099,7 @@ fd_vote_program_execute( fd_exec_instr_ctx_t * ctx ) {
           &instruction->inner.compact_update_vote_state_switch.compact_vote_state_update;
     }
 
-    fd_vote_state_update_t vote_update;
-    fd_vote_state_update_new( &vote_update );
+    fd_vote_state_update_t vote_update = {0};
     if( FD_UNLIKELY( !fd_vote_decode_compact_update( vote_state_update, &vote_update, ctx ) ) )
       return FD_EXECUTOR_INSTR_ERR_INVALID_INSTR_DATA;
 
