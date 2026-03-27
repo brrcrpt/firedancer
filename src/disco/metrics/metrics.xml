@@ -1283,11 +1283,12 @@ metric introduced.
 
     <!-- Vote txn handling -->
 
+    <counter name="NotReady" summary="Frag arrived before tower tile was initialized" />
+
     <counter name="TxnBadDeser" summary="Vote txn failed to deserialize" />
     <counter name="TxnBadTower" summary="Vote txn deserialized but tower was invalid" />
     <counter name="TxnNotTowerSync" summary="Vote txn was not a TowerSync instruction" />
     <counter name="TxnEmptyTower" summary="Vote txn had an empty tower (validator hasn't voted)" />
-    <counter name="TxnNotReady" summary="Vote txn arrived before votes root was initialized" />
 
     <!-- Eqvoc -->
 

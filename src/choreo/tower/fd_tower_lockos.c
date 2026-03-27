@@ -105,12 +105,12 @@ void
 fd_tower_lockos_insert( fd_tower_lockos_t * lockos,
                         ulong               slot,
                         fd_hash_t const *   addr,
-                        fd_tower_voters_t * voters ) {
+                        fd_tower_vote_t *   votes ) {
 
-  for( fd_tower_iter_t iter = fd_tower_iter_init( voters->tower );
-                             !fd_tower_iter_done( voters->tower, iter );
-                       iter = fd_tower_iter_next( voters->tower, iter ) ) {
-    fd_tower_vote_t const * vote = fd_tower_iter_ele_const( voters->tower, iter );
+  for( fd_tower_vote_iter_t iter = fd_tower_vote_iter_init( votes );
+                                  !fd_tower_vote_iter_done( votes, iter );
+                            iter = fd_tower_vote_iter_next( votes, iter ) ) {
+    fd_tower_vote_t const * vote = fd_tower_vote_iter_ele_const( votes, iter );
     ulong        interval_start = vote->slot;
     ulong        interval_end   = vote->slot + ( 1UL << vote->conf );
     ulong        key            = fd_tower_lockos_interval_key( slot, interval_end );

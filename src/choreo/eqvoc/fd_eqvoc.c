@@ -1,5 +1,4 @@
 #include "../fd_choreo_base.h"
-#include "../tower/fd_tower.h"
 #include "fd_eqvoc.h"
 #include "../../ballet/shred/fd_shred.h"
 
@@ -917,8 +916,9 @@ cleanup:;
 }
 
 void
-fd_eqvoc_update_voters( fd_eqvoc_t *              eqvoc,
-                        fd_tower_voters_t const * tower_voters ) {
+fd_eqvoc_update_voters( fd_eqvoc_t *        eqvoc,
+                        fd_pubkey_t const * id_keys,
+                        ulong               cnt ) {
 
   for( vtr_dlist_iter_t iter = vtr_dlist_iter_fwd_init( eqvoc->vtr_dlist, eqvoc->vtr_pool );
        !vtr_dlist_iter_done( iter, eqvoc->vtr_dlist, eqvoc->vtr_pool );
@@ -926,13 +926,11 @@ fd_eqvoc_update_voters( fd_eqvoc_t *              eqvoc,
     eqvoc->vtr_pool[iter].next = 1; /* mark for removal */
   }
 
-  /* Move all voters in the new tower_voters set to the back of the
+  /* Move all voters in the new voters set to the back of the
      dlist.  We mark them by setting their `next` field to null. */
 
-  for( fd_tower_voters_iter_t iter = fd_tower_voters_iter_init( tower_voters );
-                                    !fd_tower_voters_iter_done( tower_voters, iter );
-                              iter = fd_tower_voters_iter_next( tower_voters, iter ) ) {
-    fd_pubkey_t const * id  = &fd_tower_voters_iter_ele_const( tower_voters, iter )->id_key;
+  for( ulong i=0UL; i<cnt; i++ ) {
+    fd_pubkey_t const * id  = &id_keys[i];
     vtr_t *             vtr = vtr_map_ele_query( eqvoc->vtr_map, id, NULL, eqvoc->vtr_pool );
     if( FD_UNLIKELY( !vtr ) ) {
       vtr                = vtr_pool_ele_acquire( eqvoc->vtr_pool );

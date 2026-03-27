@@ -39,10 +39,10 @@ teardown_ghost( fd_ghost_t * ghost ) {
   fd_wksp_free_laddr( fd_ghost_delete( fd_ghost_leave( ghost ) ) );
 }
 
-// fd_tower_voters_t *
+// fd_tower_vtr_t *
 // setup_tower_voters( fd_wksp_t * wksp, ulong max, ... ) {
-//   void * mem = fd_wksp_alloc_laddr( wksp, fd_tower_voters_align(), fd_tower_voters_footprint( max ), 1UL );
-//   fd_tower_voters_t * tower_voters = fd_tower_voters_join( fd_tower_voters_new( mem, max ) );
+//   void * mem = fd_wksp_alloc_laddr( wksp, fd_tower_vtr_align(), fd_tower_vtr_footprint( max ), 1UL );
+//   fd_tower_vtr_t * tower_voters = fd_tower_vtr_join( fd_tower_vtr_new( mem, max ) );
 //   FD_TEST( tower_voters );
 
 //   va_list ap;
@@ -59,15 +59,15 @@ teardown_ghost( fd_ghost_t * ghost ) {
 //     state->cnt  = 1;
 //     state->votes[0] = (fd_vote_acc_vote_t){ .slot = vote };
 
-//     fd_tower_voters_push_tail( tower_voters, (fd_tower_voters_t){ .addr = (fd_pubkey_t){ .ul = { addr } }, .stake = stake, .data = data } );
+//     fd_tower_vtr_push_tail( tower_voters, (fd_tower_vtr_t){ .addr = (fd_pubkey_t){ .ul = { addr } }, .stake = stake, .data = data } );
 //   }
 //   va_end( ap );
 //   return tower_voters;
 // }
 
 // void
-// teardown_tower_voters( fd_tower_voters_t * accts ) {
-//   fd_wksp_free_laddr( fd_tower_voters_delete( fd_tower_voters_leave( accts ) ) );
+// teardown_tower_voters( fd_tower_vtr_t * accts ) {
+//   fd_wksp_free_laddr( fd_tower_vtr_delete( fd_tower_vtr_leave( accts ) ) );
 // }
 
 void

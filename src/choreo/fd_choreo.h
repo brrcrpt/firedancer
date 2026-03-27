@@ -6,7 +6,6 @@
 #include "ghost/fd_ghost.h"
 #include "votes/fd_votes.h"
 #include "tower/fd_tower.h"
-#include "tower/fd_tower_blocks.h"
 #include "tower/fd_tower_serdes.h"
 #include "tower/fd_tower_stakes.h"
 #include "tower/fd_tower_voters.h"

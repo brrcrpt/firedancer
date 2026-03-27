@@ -4,6 +4,9 @@
 #include "../fd_choreo_base.h"
 #include "fd_tower_voters.h"
 
+struct fd_tower_vote;
+typedef struct fd_tower_vote fd_tower_vote_t;
+
 /* fd_tower_lockos_interval tracks a map of lockout intervals.
 
    We need to track a list of lockout intervals per validator per slot.
@@ -156,7 +159,7 @@ void
 fd_tower_lockos_insert( fd_tower_lockos_t * lockos,
                         ulong               slot,
                         fd_hash_t const *   vote_acc,
-                        fd_tower_voters_t * voters );
+                        fd_tower_vote_t * votes );
 
 void
 fd_tower_lockos_remove( fd_tower_lockos_t * lockos,
