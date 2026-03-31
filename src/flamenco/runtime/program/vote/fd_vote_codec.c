@@ -17,9 +17,14 @@
   if( FD_UNLIKELY( !(cond) ) ) return NULL;  \
 } while( 0 )
 
-#define CHECK_MUL_OVERFLOW( a, b ) do {                    \
+#define CHECK_U64_MUL_OVERFLOW( a, b ) do {                \
   ulong _dummy;                                            \
   CHECK( !__builtin_umull_overflow( (a), (b), &_dummy ) ); \
+} while( 0 )
+
+#define CHECK_U64_ADD_OVERFLOW( a, b ) do {                \
+  ulong _dummy;                                            \
+  CHECK( !__builtin_uaddl_overflow( (a), (b), &_dummy ) ); \
 } while( 0 )
 
 /**********************************************************************/
@@ -473,7 +478,7 @@ seek_epoch_credits( uchar const *                    data,
       /* Skip votes Vec<Lockout> */
       ulong votes_len;
       READ_U64( votes_len, &ptr, &remaining );
-      CHECK_MUL_OVERFLOW( votes_len, WIRE_LOCKOUT_SZ );
+      CHECK_U64_MUL_OVERFLOW( votes_len, WIRE_LOCKOUT_SZ );
       SKIP_BYTES( votes_len*WIRE_LOCKOUT_SZ, &ptr, &remaining );
 
       /* Skip root_slot Option<u64> */
@@ -486,7 +491,7 @@ seek_epoch_credits( uchar const *                    data,
       /* Skip authorized_voters BTreeMap<u64, Pubkey> */
       ulong authorized_voters_len;
       READ_U64( authorized_voters_len, &ptr, &remaining );
-      CHECK_MUL_OVERFLOW( authorized_voters_len, WIRE_AUTH_VOTER_SZ );
+      CHECK_U64_MUL_OVERFLOW( authorized_voters_len, WIRE_AUTH_VOTER_SZ );
       SKIP_BYTES( authorized_voters_len*WIRE_AUTH_VOTER_SZ, &ptr, &remaining );
 
       /* Skip prior_voters (fixed size) */
@@ -500,7 +505,7 @@ seek_epoch_credits( uchar const *                    data,
       /* Skip votes Vec<LandedVote> */
       ulong votes_len;
       READ_U64( votes_len, &ptr, &remaining );
-      CHECK_MUL_OVERFLOW( votes_len, WIRE_LANDED_VOTE_SZ );
+      CHECK_U64_MUL_OVERFLOW( votes_len, WIRE_LANDED_VOTE_SZ );
       SKIP_BYTES( votes_len*WIRE_LANDED_VOTE_SZ, &ptr, &remaining );
 
       /* Skip root_slot Option<u64> */
@@ -513,7 +518,7 @@ seek_epoch_credits( uchar const *                    data,
       /* Skip authorized_voters BTreeMap<u64, Pubkey> */
       ulong authorized_voters_len;
       READ_U64( authorized_voters_len, &ptr, &remaining );
-      CHECK_MUL_OVERFLOW( authorized_voters_len, WIRE_AUTH_VOTER_SZ );
+      CHECK_U64_MUL_OVERFLOW( authorized_voters_len, WIRE_AUTH_VOTER_SZ );
       SKIP_BYTES( authorized_voters_len*WIRE_AUTH_VOTER_SZ, &ptr, &remaining );
 
       /* Skip prior_voters (fixed size) */
@@ -534,7 +539,7 @@ seek_epoch_credits( uchar const *                    data,
       /* Skip votes Vec<LandedVote> */
       ulong votes_len;
       READ_U64( votes_len, &ptr, &remaining );
-      CHECK_MUL_OVERFLOW( votes_len, WIRE_LANDED_VOTE_SZ );
+      CHECK_U64_MUL_OVERFLOW( votes_len, WIRE_LANDED_VOTE_SZ );
       SKIP_BYTES( votes_len*WIRE_LANDED_VOTE_SZ, &ptr, &remaining );
 
       /* Skip root_slot Option<u64> */
@@ -547,7 +552,7 @@ seek_epoch_credits( uchar const *                    data,
       /* Skip authorized_voters BTreeMap<u64, Pubkey> */
       ulong authorized_voters_len;
       READ_U64( authorized_voters_len, &ptr, &remaining );
-      CHECK_MUL_OVERFLOW( authorized_voters_len, WIRE_AUTH_VOTER_SZ );
+      CHECK_U64_MUL_OVERFLOW( authorized_voters_len, WIRE_AUTH_VOTER_SZ );
       SKIP_BYTES( authorized_voters_len*WIRE_AUTH_VOTER_SZ, &ptr, &remaining );
       break;
     }
@@ -559,7 +564,7 @@ seek_epoch_credits( uchar const *                    data,
   /* Now at epoch_credits deque */
   ulong epoch_credits_len;
   READ_U64( epoch_credits_len, &ptr, &remaining );
-  CHECK_MUL_OVERFLOW( epoch_credits_len, sizeof(fd_vote_epoch_credits_t) );
+  CHECK_U64_MUL_OVERFLOW( epoch_credits_len, sizeof(fd_vote_epoch_credits_t) );
   CHECK( epoch_credits_len*sizeof(fd_vote_epoch_credits_t)<=remaining );
 
   *out_ptr = (fd_vote_epoch_credits_t const *)ptr;
@@ -1059,6 +1064,9 @@ deser_vote_state_update( fd_vote_state_update_t * out,
   return 0;
 }
 
+/* This function contains slightly custom deserialization logic to
+   adhere to serde_compact_vote_state_update in Agave.
+   https://github.com/anza-xyz/solana-sdk/blob/vote-interface%40v5.1.1/vote-interface/src/state/mod.rs#L265-L299 */
 static int
 deser_compact_vote_state_update( fd_compact_vote_state_update_t * out,
                                  uchar const **                   data,
@@ -1075,9 +1083,14 @@ deser_compact_vote_state_update( fd_compact_vote_state_update_t * out,
   out->lockouts = (fd_lockout_offset_t *)*alloc_mem;
   *alloc_mem = (uchar *)*alloc_mem + sizeof(fd_lockout_offset_t) * (ulong)lockouts_len;
 
+  ulong slot = out->root!=ULONG_MAX ? out->root : 0UL;
   for( ushort i=0; i<lockouts_len; i++ ) {
     READ_U64_VARINT( out->lockouts[i].offset, data, sz );
     READ_U8( out->lockouts[i].confirmation_count, data, sz );
+
+    /* Custom logic: check that slot+lockout_offset
+       does not overflow */
+    CHECK( !__builtin_uaddl_overflow( slot, out->lockouts[i].offset, &slot ) );
   }
 
   READ_HASH( out->hash, data, sz );
@@ -1088,10 +1101,10 @@ deser_compact_vote_state_update( fd_compact_vote_state_update_t * out,
   return 0;
 }
 
-/* Tower sync uses delta-encoded lockout offsets, converting them to
-   absolute slot numbers on the fly.  Mirrors the checked arithmetic
-   from Agave's custom deserializer:
-   https://github.com/anza-xyz/agave/blob/v2.0.1/sdk/program/src/vote/state/mod.rs#L1062-L1077 */
+/* Similarto above. Tower sync uses delta-encoded lockout offsets,
+   converting them to absolute slot numbers on the fly.  Mirrors the
+   checked arithmetic from Agave's custom deserializer:
+   https://github.com/anza-xyz/solana-sdk/blob/vote-interface%40v5.1.1/vote-interface/src/state/mod.rs#L329-L358 */
 
 static int
 deser_tower_sync( fd_tower_sync_t * out,
@@ -1099,7 +1112,8 @@ deser_tower_sync( fd_tower_sync_t * out,
                   ulong *           sz,
                   void **           alloc_mem ) {
   READ_U64( out->root, data, sz );
-  out->has_root = (out->root != ULONG_MAX);
+  /* First bit of custom logic: if root is ULONG_MAX, set root to 0. */
+  if( FD_UNLIKELY( out->root==ULONG_MAX ) ) out->root = 0UL;
 
   ushort lockout_offsets_len;
   READ_COMPACT_U16( lockout_offsets_len, data, sz );
@@ -1119,7 +1133,9 @@ deser_tower_sync( fd_tower_sync_t * out,
     uchar confirmation_count;
     READ_U8( confirmation_count, data, sz );
 
-    CHECK( !__builtin_uaddl_overflow( last_slot, offset, &elem->slot ) );
+    /* Second bit of custom logic: check that last_slot+offset does not
+       overflow */
+    CHECK_U64_ADD_OVERFLOW( last_slot, offset );
     elem->confirmation_count = (uint)confirmation_count;
     last_slot = elem->slot;
   }
