@@ -84,8 +84,6 @@ FD_STATIC_ASSERT( sizeof(fd_vm_vec_t)==FD_VM_VEC_SIZE, fd_vm_vec size mismatch )
    We define both, so hopefully it's foolproof. */
 
 /* https://github.com/anza-xyz/sbpf/blob/v0.14.4/src/program.rs#L28-L93 */
-#define FD_VM_SBPF_REJECT_RODATA_STACK_OVERLAP(v)          ( v != FD_SBPF_V0 )
-#define FD_VM_SBPF_ENABLE_ELF_VADDR(v)                     ( v != FD_SBPF_V0 )
 /* SIMD-0166 */
 #define FD_VM_SBPF_MANUAL_STACK_FRAME_BUMP(v)              ( v == FD_SBPF_V1 || v == FD_SBPF_V2 ) /* https://github.com/anza-xyz/sbpf/blob/v0.14.4/src/program.rs#L32-L34 */
 #define FD_VM_SBPF_STACK_FRAME_GAPS(v)                     ( v == FD_SBPF_V0 )                    /* https://github.com/anza-xyz/sbpf/blob/v0.14.4/src/program.rs#L36-L38 */
