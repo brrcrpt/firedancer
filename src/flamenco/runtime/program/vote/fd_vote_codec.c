@@ -22,11 +22,6 @@
   CHECK( !__builtin_umull_overflow( (a), (b), &_dummy ) ); \
 } while( 0 )
 
-#define CHECK_U64_ADD_OVERFLOW( a, b ) do {                \
-  ulong _dummy;                                            \
-  CHECK( !__builtin_uaddl_overflow( (a), (b), &_dummy ) ); \
-} while( 0 )
-
 /**********************************************************************/
 /* Read macros                                                        */
 /**********************************************************************/
@@ -1135,7 +1130,7 @@ deser_tower_sync( fd_tower_sync_t * out,
 
     /* Second bit of custom logic: check that last_slot+offset does not
        overflow */
-    CHECK_U64_ADD_OVERFLOW( last_slot, offset );
+    CHECK( !__builtin_uaddl_overflow( last_slot, offset, &elem->slot ) );
     elem->confirmation_count = (uint)confirmation_count;
     last_slot = elem->slot;
   }
